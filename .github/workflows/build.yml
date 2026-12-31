@@ -68,8 +68,8 @@ jobs:
                   applicationId "com.example.standoffmod"
                   minSdk 24
                   targetSdk 34
-                  versionCode 3
-                  versionName "1.2"
+                  versionCode 4
+                  versionName "1.3"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -91,6 +91,7 @@ jobs:
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
               <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
               <application
                   android:label="Standoff Mod"
                   android:theme="@style/Theme.AppCompat.Light.NoActionBar"
@@ -124,6 +125,12 @@ jobs:
                   android:layout_height="wrap_content"
                   android:layout_marginTop="16dp"
                   android:text="Открыть Standoff 2"/>
+              <Button
+                  android:id="@+id/btnDiag"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="16dp"
+                  android:text="Диагностика"/>
           </LinearLayout>
           EOF
 
@@ -161,6 +168,7 @@ jobs:
                       if (hasAccess()) toggle() else askAccess()
                   }
                   findViewById<Button>(R.id.btnOpen).setOnClickListener { openGame() }
+                  findViewById<Button>(R.id.btnDiag).setOnClickListener { showDiag() }
               }
 
               private fun hasAccess(): Boolean =
@@ -185,6 +193,51 @@ jobs:
                       .show()
               }
 
+              private fun showDiag() {
+                  val sb = StringBuilder()
+                  sb.append("Пакеты:\n")
+                  for (p in packages) {
+                      val ok = try {
+                          packageManager.getPackageInfo(p, 0)
+                          true
+                      } catch (e: Exception) { false }
+                      sb.append("  ").append(p).append(" = ").append(if (ok) "есть" else "нет").append("\n")
+                  }
+                  sb.append("\nВсе файлы: ")
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                      sb.append(Environment.isExternalStorageManager())
+                  else sb.append("(Android < 11)")
+
+                  val data = File(Environment.getExternalStorageDirectory(), "Android/data")
+                  sb.append("\n\n/Android/data\n  exists=").append(data.exists())
+                  val dl = data.listFiles()
+                  sb.append(", список=").append(if (dl == null) "НЕ читается" else dl.size.toString())
+                  if (dl != null) for (f in dl.take(40)) sb.append("\n  ").append(f.name)
+
+                  val obb = File(Environment.getExternalStorageDirectory(), "Android/obb")
+                  val ol = obb.listFiles()
+                  sb.append("\n\n/Android/obb\n  список=").append(if (ol == null) "НЕ читается" else ol.size.toString())
+                  if (ol != null) for (f in ol.take(40)) sb.append("\n  ").append(f.name)
+
+                  val tv = android.widget.TextView(this)
+                  tv.text = sb.toString()
+                  tv.setTextSize(11f)
+                  android.app.AlertDialog.Builder(this)
+                      .setTitle("Диагностика")
+                      .setView(tv)
+                      .setPositiveButton("Закрыть", null)
+                      .setNeutralButton("Настройки доступа") { _, _ ->
+                          try {
+                              startActivity(Intent(
+                                  Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                  Uri.parse("package:" + packageName)
+                              ))
+                          } catch (e: Exception) {
+                          }
+                      }
+                      .show()
+              }
+
               private fun prefs() = getSharedPreferences("standoff", Context.MODE_PRIVATE)
 
               private fun dataDir() = File(Environment.getExternalStorageDirectory(), "Android/data")
@@ -204,13 +257,7 @@ jobs:
               private fun toggle() {
                   val dirs = findTextureDirs()
                   if (dirs.isEmpty()) {
-                      val present = ArrayList<String>()
-                      for (p in packages) if (File(dataDir(), p).isDirectory) present.add(p)
-                      val msg = if (present.isEmpty())
-                          "Папок игры нет. Искал: " + packages.joinToString()
-                      else
-                          "Папка textures не найдена. Папки игры: " + present.joinToString()
-                      toast(msg)
+                      toast("Папка textures не найдена. Нажмите «Диагностика», чтобы увидеть, что доступно.")
                       return
                   }
                   if (prefs().getBoolean("low_res", false)) {
