@@ -68,8 +68,8 @@ jobs:
                   applicationId "com.example.graphicsreminder"
                   minSdk 24
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
+                  versionCode 2
+                  versionName "1.1"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -116,7 +116,14 @@ jobs:
                   android:text="Настройки графики"
                   android:textStyle="bold"
                   android:textSize="20sp"
-                  android:paddingBottom="12dp"/>
+                  android:paddingBottom="4dp"/>
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:text="Выберите значения - они сохранятся как ваш профиль. Применить их нужно в настройках самой игры."
+                  android:textSize="12sp"
+                  android:paddingBottom="8dp"/>
 
               <ScrollView
                   android:layout_width="match_parent"
@@ -129,81 +136,146 @@ jobs:
                       android:orientation="vertical"/>
               </ScrollView>
 
+              <TextView
+                  android:id="@+id/summary"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:textSize="13sp"
+                  android:paddingTop="8dp"
+                  android:paddingBottom="8dp"/>
+
               <Button
                   android:id="@+id/btnOpen"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="12dp"
                   android:text="Открыть Standoff 2"/>
+
+              <Button
+                  android:id="@+id/btnReset"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="8dp"
+                  android:text="Сбросить к рекомендованным"/>
           </LinearLayout>
           EOF
 
           cat > proj/app/src/main/java/com/example/graphicsreminder/MainActivity.kt <<'EOF'
           package com.example.graphicsreminder
 
+          import android.content.Context
           import android.os.Bundle
           import android.widget.Button
+          import android.widget.HorizontalScrollView
           import android.widget.LinearLayout
+          import android.widget.RadioButton
+          import android.widget.RadioGroup
           import android.widget.TextView
           import android.widget.Toast
           import androidx.appcompat.app.AppCompatActivity
 
           class MainActivity : AppCompatActivity() {
 
-              private data class Tip(val title: String, val value: String, val note: String)
+              private data class Opt(val title: String, val options: List<String>, val def: Int, val note: String)
 
-              private val tips = listOf(
-                  Tip("Частота кадров (FPS)", "60", "Ставьте 30, если телефон греется или лагает"),
-                  Tip("Качество графики", "Низкое", "Самый сильный рычаг - мылит текстуры и упрощает свет"),
-                  Tip("Разрешение рендера", "720p", "Экономит GPU заметнее, чем остальные пункты"),
-                  Tip("Качество текстур", "Низкое", "Меньше памяти и загрузок с диска"),
-                  Tip("Тени", "Выкл", "Часто стоит несколько FPS в тенях персонажей"),
-                  Tip("Постобработка / эффекты", "Низкие", "Bloom, блики и дым - лишняя нагрузка"),
-                  Tip("Сглаживание (AA)", "Выкл", "Даёт резкий, но лёгкий кадр"),
-                  Tip("Дальность прорисовки", "Низкая", "Меньше объектов на кадре"),
-                  Tip("Вертикальная синхронизация", "Выкл", "Снимает искусственный лимит частоты"),
-                  Tip("Фон и уведомления", "Убрать", "Свернуть чаты и автозагрузку перед матчем"),
-                  Tip("Термотротлинг", "Проверить", "Снимите чехол и дайте телефону остыть")
+              private val opts = listOf(
+                  Opt("Частота кадров", listOf("30", "60", "90", "120"), 1, "Ставьте 30, если телефон греется или лагает"),
+                  Opt("Качество графики", listOf("Очень низкое", "Низкое", "Среднее", "Высокое"), 1, "Самый сильный рычаг: мылит текстуры и упрощает свет"),
+                  Opt("Разрешение рендера", listOf("420p", "480p", "540p", "640p", "720p"), 4, "Экономит GPU заметнее остальных пунктов"),
+                  Opt("Качество текстур", listOf("Очень низкое", "Низкое", "Среднее", "Высокое"), 1, "Меньше памяти и загрузок с диска"),
+                  Opt("Тени", listOf("Выкл", "Низкие", "Средние", "Высокие"), 0, "Часто стоит несколько FPS в тенях персонажей"),
+                  Opt("Постобработка", listOf("Выкл", "Низкие", "Средние"), 1, "Bloom, блики и дым - лишняя нагрузка"),
+                  Opt("Сглаживание (AA)", listOf("Выкл", "2x", "4x"), 0, "Даёт резкий, но лёгкий кадр"),
+                  Opt("Дальность прорисовки", listOf("Низкая", "Средняя", "Высокая"), 0, "Меньше объектов на кадре"),
+                  Opt("Вертикальная синхронизация", listOf("Выкл", "Вкл"), 0, "Снимает искусственный лимит частоты"),
+                  Opt("Фон и уведомления", listOf("Убрать", "Оставить"), 0, "Свернуть чаты и автозагрузку перед матчем"),
+                  Opt("Термотротлинг", listOf("Проверить", "Не важно"), 0, "Снимите чехол и дайте телефону остыть")
               )
+
+              private lateinit var summary: TextView
+
+              private fun prefs() = getSharedPreferences("graphics", Context.MODE_PRIVATE)
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   setContentView(R.layout.activity_main)
+                  summary = findViewById(R.id.summary)
+                  buildRows()
+                  updateSummary()
+                  findViewById<Button>(R.id.btnOpen).setOnClickListener { openGame() }
+                  findViewById<Button>(R.id.btnReset).setOnClickListener {
+                      prefs().edit().clear().apply()
+                      buildRows()
+                      updateSummary()
+                      Toast.makeText(this, "Сброшено к рекомендованным", Toast.LENGTH_SHORT).show()
+                  }
+              }
 
+              private fun buildRows() {
                   val container = findViewById<LinearLayout>(R.id.container)
-                  for (t in tips) {
+                  container.removeAllViews()
+                  for ((i, o) in opts.withIndex()) {
                       val title = TextView(this)
-                      title.text = t.title + ": " + t.value
+                      title.text = o.title
                       title.textSize = 17f
-                      title.setPadding(0, 10, 0, 2)
-                      container.addView(title)
+                      title.setPadding(0, 10, 0, 4)
+
+                      val group = RadioGroup(this)
+                      group.orientation = LinearLayout.HORIZONTAL
+                      val saved = prefs().getInt("s" + i, o.def)
+                      for ((j, label) in o.options.withIndex()) {
+                          val rb = RadioButton(this)
+                          rb.text = label
+                          rb.id = 1000 + i * 10 + j
+                          rb.textSize = 14f
+                          rb.isChecked = (j == saved)
+                          group.addView(rb)
+                      }
+                      group.setOnCheckedChangeListener { g, id ->
+                          val view = g.findViewById<RadioButton>(id)
+                          val idx = g.indexOfChild(view)
+                          if (idx >= 0) prefs().edit().putInt("s" + i, idx).apply()
+                          updateSummary()
+                      }
+
+                      val scroll = HorizontalScrollView(this)
+                      scroll.addView(group)
 
                       val note = TextView(this)
-                      note.text = t.note
-                      note.textSize = 13f
+                      note.text = o.note
+                      note.textSize = 12f
                       note.setTextColor(0xFF666666.toInt())
-                      note.setPadding(0, 0, 0, 10)
+                      note.setPadding(0, 0, 0, 6)
+
+                      container.addView(title)
+                      container.addView(scroll)
                       container.addView(note)
                   }
+              }
 
-                  findViewById<Button>(R.id.btnOpen).setOnClickListener {
-                      val pkgs = listOf(
-                          "com.axlebolt.standoff2",
-                          "com.axlebolt.standoff2-ru",
-                          "com.garena.standoff2"
-                      )
-                      var launched = false
-                      for (p in pkgs) {
-                          val i = packageManager.getLaunchIntentForPackage(p)
-                          if (i != null) {
-                              startActivity(i)
-                              launched = true
-                              break
-                          }
-                      }
-                      if (!launched)
-                          Toast.makeText(this, "Standoff 2 не найден на устройстве", Toast.LENGTH_LONG).show()
+              private fun updateSummary() {
+                  val parts = ArrayList<String>()
+                  for ((i, o) in opts.withIndex()) {
+                      val idx = prefs().getInt("s" + i, o.def)
+                      val v = if (idx in 0 until o.options.size) o.options[idx] else o.options[o.def]
+                      parts.add(o.title + ": " + v)
                   }
+                  summary.text = "Ваш профиль\n" + parts.joinToString(" · ")
+              }
+
+              private fun openGame() {
+                  val pkgs = listOf(
+                      "com.axlebolt.standoff2",
+                      "com.axlebolt.standoff2-ru",
+                      "com.garena.standoff2"
+                  )
+                  for (p in pkgs) {
+                      val i = packageManager.getLaunchIntentForPackage(p)
+                      if (i != null) {
+                          startActivity(i)
+                          return
+                      }
+                  }
+                  Toast.makeText(this, "Standoff 2 не найден на устройстве", Toast.LENGTH_LONG).show()
               }
           }
           EOF
@@ -218,3 +290,4 @@ jobs:
           name: app-debug-apk
           path: proj/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+ 
