@@ -29,7 +29,7 @@ jobs:
 
       - name: Create project files
         run: |
-          mkdir -p proj/app/src/main/java/com/example/standoffmod
+          mkdir -p proj/app/src/main/java/com/example/graphicsreminder
           mkdir -p proj/app/src/main/res/layout
 
           cat > proj/settings.gradle <<'EOF'
@@ -47,7 +47,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "StandoffMod"
+          rootProject.name = "GraphicsReminder"
           include ':app'
           EOF
 
@@ -62,14 +62,14 @@ jobs:
               id 'org.jetbrains.kotlin.android' version '1.9.22'
           }
           android {
-              namespace 'com.example.standoffmod'
+              namespace 'com.example.graphicsreminder'
               compileSdk 34
               defaultConfig {
-                  applicationId "com.example.standoffmod"
+                  applicationId "com.example.graphicsreminder"
                   minSdk 24
                   targetSdk 34
-                  versionCode 4
-                  versionName "1.3"
+                  versionCode 1
+                  versionName "1.0"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -88,14 +88,10 @@ jobs:
           cat > proj/app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
-              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
               <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
               <application
-                  android:label="Standoff Mod"
-                  android:theme="@style/Theme.AppCompat.Light.NoActionBar"
-                  android:requestLegacyExternalStorage="true">
+                  android:label="Graphics Reminder"
+                  android:theme="@style/Theme.AppCompat.Light.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
@@ -112,236 +108,102 @@ jobs:
               android:layout_width="match_parent"
               android:layout_height="match_parent"
               android:orientation="vertical"
-              android:gravity="center"
-              android:padding="24dp">
-              <Button
-                  android:id="@+id/btnToggle"
+              android:padding="12dp">
+
+              <TextView
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:text="Включить / выключить низкое разрешение"/>
+                  android:text="Настройки графики"
+                  android:textStyle="bold"
+                  android:textSize="20sp"
+                  android:paddingBottom="12dp"/>
+
+              <ScrollView
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1">
+                  <LinearLayout
+                      android:id="@+id/container"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="vertical"/>
+              </ScrollView>
+
               <Button
                   android:id="@+id/btnOpen"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="16dp"
+                  android:layout_marginTop="12dp"
                   android:text="Открыть Standoff 2"/>
-              <Button
-                  android:id="@+id/btnDiag"
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:layout_marginTop="16dp"
-                  android:text="Диагностика"/>
           </LinearLayout>
           EOF
 
-          cat > proj/app/src/main/java/com/example/standoffmod/MainActivity.kt <<'EOF'
-          package com.example.standoffmod
+          cat > proj/app/src/main/java/com/example/graphicsreminder/MainActivity.kt <<'EOF'
+          package com.example.graphicsreminder
 
-          import android.app.AlertDialog
-          import android.content.Context
-          import android.content.Intent
-          import android.graphics.Bitmap
-          import android.graphics.BitmapFactory
-          import android.net.Uri
-          import android.os.Build
           import android.os.Bundle
-          import android.os.Environment
-          import android.provider.Settings
           import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.TextView
           import android.widget.Toast
           import androidx.appcompat.app.AppCompatActivity
-          import java.io.File
-          import java.io.FileOutputStream
 
           class MainActivity : AppCompatActivity() {
 
-              private val packages = listOf(
-                  "com.axlebolt.standoff2",
-                  "com.axlebolt.standoff2-ru",
-                  "com.garena.standoff2"
+              private data class Tip(val title: String, val value: String, val note: String)
+
+              private val tips = listOf(
+                  Tip("Частота кадров (FPS)", "60", "Ставьте 30, если телефон греется или лагает"),
+                  Tip("Качество графики", "Низкое", "Самый сильный рычаг - мылит текстуры и упрощает свет"),
+                  Tip("Разрешение рендера", "720p", "Экономит GPU заметнее, чем остальные пункты"),
+                  Tip("Качество текстур", "Низкое", "Меньше памяти и загрузок с диска"),
+                  Tip("Тени", "Выкл", "Часто стоит несколько FPS в тенях персонажей"),
+                  Tip("Постобработка / эффекты", "Низкие", "Bloom, блики и дым - лишняя нагрузка"),
+                  Tip("Сглаживание (AA)", "Выкл", "Даёт резкий, но лёгкий кадр"),
+                  Tip("Дальность прорисовки", "Низкая", "Меньше объектов на кадре"),
+                  Tip("Вертикальная синхронизация", "Выкл", "Снимает искусственный лимит частоты"),
+                  Tip("Фон и уведомления", "Убрать", "Свернуть чаты и автозагрузку перед матчем"),
+                  Tip("Термотротлинг", "Проверить", "Снимите чехол и дайте телефону остыть")
               )
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   setContentView(R.layout.activity_main)
-                  findViewById<Button>(R.id.btnToggle).setOnClickListener {
-                      if (hasAccess()) toggle() else askAccess()
+
+                  val container = findViewById<LinearLayout>(R.id.container)
+                  for (t in tips) {
+                      val title = TextView(this)
+                      title.text = t.title + ": " + t.value
+                      title.textSize = 17f
+                      title.setPadding(0, 10, 0, 2)
+                      container.addView(title)
+
+                      val note = TextView(this)
+                      note.text = t.note
+                      note.textSize = 13f
+                      note.setTextColor(0xFF666666.toInt())
+                      note.setPadding(0, 0, 0, 10)
+                      container.addView(note)
                   }
-                  findViewById<Button>(R.id.btnOpen).setOnClickListener { openGame() }
-                  findViewById<Button>(R.id.btnDiag).setOnClickListener { showDiag() }
-              }
 
-              private fun hasAccess(): Boolean =
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                      Environment.isExternalStorageManager() else true
-
-              private fun askAccess() {
-                  AlertDialog.Builder(this)
-                      .setTitle("Нужен доступ к файлам")
-                      .setMessage("Включите «Разрешить управление всеми файлами» для Standoff Mod и нажмите кнопку снова.")
-                      .setPositiveButton("Открыть настройки") { _, _ ->
-                          try {
-                              startActivity(Intent(
-                                  Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                  Uri.parse("package:" + packageName)
-                              ))
-                          } catch (e: Exception) {
-                              startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                          }
-                      }
-                      .setNegativeButton("Отмена", null)
-                      .show()
-              }
-
-              private fun showDiag() {
-                  val sb = StringBuilder()
-                  sb.append("Пакеты:\n")
-                  for (p in packages) {
-                      val ok = try {
-                          packageManager.getPackageInfo(p, 0)
-                          true
-                      } catch (e: Exception) { false }
-                      sb.append("  ").append(p).append(" = ").append(if (ok) "есть" else "нет").append("\n")
-                  }
-                  sb.append("\nВсе файлы: ")
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                      sb.append(Environment.isExternalStorageManager())
-                  else sb.append("(Android < 11)")
-
-                  val data = File(Environment.getExternalStorageDirectory(), "Android/data")
-                  sb.append("\n\n/Android/data\n  exists=").append(data.exists())
-                  val dl = data.listFiles()
-                  sb.append(", список=").append(if (dl == null) "НЕ читается" else dl.size.toString())
-                  if (dl != null) for (f in dl.take(40)) sb.append("\n  ").append(f.name)
-
-                  val obb = File(Environment.getExternalStorageDirectory(), "Android/obb")
-                  val ol = obb.listFiles()
-                  sb.append("\n\n/Android/obb\n  список=").append(if (ol == null) "НЕ читается" else ol.size.toString())
-                  if (ol != null) for (f in ol.take(40)) sb.append("\n  ").append(f.name)
-
-                  val tv = android.widget.TextView(this)
-                  tv.text = sb.toString()
-                  tv.setTextSize(11f)
-                  android.app.AlertDialog.Builder(this)
-                      .setTitle("Диагностика")
-                      .setView(tv)
-                      .setPositiveButton("Закрыть", null)
-                      .setNeutralButton("Настройки доступа") { _, _ ->
-                          try {
-                              startActivity(Intent(
-                                  Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                  Uri.parse("package:" + packageName)
-                              ))
-                          } catch (e: Exception) {
-                          }
-                      }
-                      .show()
-              }
-
-              private fun prefs() = getSharedPreferences("standoff", Context.MODE_PRIVATE)
-
-              private fun dataDir() = File(Environment.getExternalStorageDirectory(), "Android/data")
-
-              private fun findTextureDirs(): List<File> {
-                  val result = ArrayList<File>()
-                  for (p in packages) {
-                      val pkg = File(dataDir(), p)
-                      if (!pkg.isDirectory) continue
-                      for (f in pkg.walkTopDown().maxDepth(4)) {
-                          if (f.isDirectory && f.name.equals("textures", true)) result.add(f)
-                      }
-                  }
-                  return result
-              }
-
-              private fun toggle() {
-                  val dirs = findTextureDirs()
-                  if (dirs.isEmpty()) {
-                      toast("Папка textures не найдена. Нажмите «Диагностика», чтобы увидеть, что доступно.")
-                      return
-                  }
-                  if (prefs().getBoolean("low_res", false)) {
-                      var restored = 0
-                      for (d in dirs) restored += restore(d)
-                      prefs().edit().putBoolean("low_res", false).apply()
-                      ask("Восстановлено файлов: " + restored)
-                  } else {
-                      var n = 0
-                      for (d in dirs) n += shrink(d)
-                      prefs().edit().putBoolean("low_res", true).apply()
-                      ask("Понижено: " + n + " файлов в " + dirs.size + " папк.")
-                  }
-              }
-
-              private fun shrink(dir: File): Int {
-                  val backup = File(dir, "backup")
-                  backup.mkdirs()
-                  var count = 0
-                  val files = dir.listFiles()
-                  if (files == null) return 0
-                  for (f in files) {
-                      if (!f.isFile) continue
-                      val n = f.name.lowercase()
-                      if (!(n.endsWith(".png") || n.endsWith(".jpg") ||
-                            n.endsWith(".jpeg") || n.endsWith(".webp"))) continue
-                      val copy = File(backup, f.name)
-                      if (!copy.exists()) f.copyTo(copy, true)
-                      val bmp = BitmapFactory.decodeFile(f.absolutePath)
-                      if (bmp == null) continue
-                      val small = Bitmap.createScaledBitmap(
-                          bmp,
-                          maxOf(8, bmp.width / 4),
-                          maxOf(8, bmp.height / 4),
-                          true
+                  findViewById<Button>(R.id.btnOpen).setOnClickListener {
+                      val pkgs = listOf(
+                          "com.axlebolt.standoff2",
+                          "com.axlebolt.standoff2-ru",
+                          "com.garena.standoff2"
                       )
-                      try {
-                          FileOutputStream(f).use { out ->
-                              small.compress(Bitmap.CompressFormat.PNG, 100, out)
+                      var launched = false
+                      for (p in pkgs) {
+                          val i = packageManager.getLaunchIntentForPackage(p)
+                          if (i != null) {
+                              startActivity(i)
+                              launched = true
+                              break
                           }
-                          count++
-                      } catch (e: Exception) {
                       }
+                      if (!launched)
+                          Toast.makeText(this, "Standoff 2 не найден на устройстве", Toast.LENGTH_LONG).show()
                   }
-                  return count
-              }
-
-              private fun restore(dir: File): Int {
-                  val backup = File(dir, "backup")
-                  if (!backup.isDirectory) return 0
-                  val files = backup.listFiles()
-                  if (files == null) return 0
-                  var count = 0
-                  for (f in files) {
-                      if (f.isFile) {
-                          f.copyTo(File(dir, f.name), true)
-                          count++
-                      }
-                  }
-                  return count
-              }
-
-              private fun ask(msg: String) {
-                  AlertDialog.Builder(this)
-                      .setTitle(msg)
-                      .setMessage("Открыть Standoff 2?")
-                      .setPositiveButton("Открыть") { _, _ -> openGame() }
-                      .setNegativeButton("Позже", null)
-                      .show()
-              }
-
-              private fun openGame() {
-                  for (p in packages) {
-                      val i = packageManager.getLaunchIntentForPackage(p)
-                      if (i != null) {
-                          startActivity(i)
-                          return
-                      }
-                  }
-                  toast("Standoff 2 не найден")
-              }
-
-              private fun toast(m: String) {
-                  Toast.makeText(this, m, Toast.LENGTH_LONG).show()
               }
           }
           EOF
