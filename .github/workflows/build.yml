@@ -68,8 +68,8 @@ jobs:
                   applicationId "com.example.standoffmod"
                   minSdk 24
                   targetSdk 34
-                  versionCode 2
-                  versionName "1.1"
+                  versionCode 3
+                  versionName "1.2"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -148,6 +148,12 @@ jobs:
 
           class MainActivity : AppCompatActivity() {
 
+              private val packages = listOf(
+                  "com.axlebolt.standoff2",
+                  "com.axlebolt.standoff2-ru",
+                  "com.garena.standoff2"
+              )
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   setContentView(R.layout.activity_main)
@@ -164,7 +170,7 @@ jobs:
               private fun askAccess() {
                   AlertDialog.Builder(this)
                       .setTitle("Нужен доступ к файлам")
-                      .setMessage("Включите «Доступ к файлам / Все файлы» для Standoff Mod и вернитесь нажать кнопку снова.")
+                      .setMessage("Включите «Разрешить управление всеми файлами» для Standoff Mod и нажмите кнопку снова.")
                       .setPositiveButton("Открыть настройки") { _, _ ->
                           try {
                               startActivity(Intent(
@@ -181,25 +187,42 @@ jobs:
 
               private fun prefs() = getSharedPreferences("standoff", Context.MODE_PRIVATE)
 
-              private fun texturesDir() = File(
-                  Environment.getExternalStorageDirectory(),
-                  "Android/data/com.garena.standoff2/files/textures"
-              )
+              private fun dataDir() = File(Environment.getExternalStorageDirectory(), "Android/data")
+
+              private fun findTextureDirs(): List<File> {
+                  val result = ArrayList<File>()
+                  for (p in packages) {
+                      val pkg = File(dataDir(), p)
+                      if (!pkg.isDirectory) continue
+                      for (f in pkg.walkTopDown().maxDepth(4)) {
+                          if (f.isDirectory && f.name.equals("textures", true)) result.add(f)
+                      }
+                  }
+                  return result
+              }
 
               private fun toggle() {
-                  val dir = texturesDir()
-                  if (!dir.exists()) {
-                      toast("Папка не найдена: " + dir.absolutePath)
+                  val dirs = findTextureDirs()
+                  if (dirs.isEmpty()) {
+                      val present = ArrayList<String>()
+                      for (p in packages) if (File(dataDir(), p).isDirectory) present.add(p)
+                      val msg = if (present.isEmpty())
+                          "Папок игры нет. Искал: " + packages.joinToString()
+                      else
+                          "Папка textures не найдена. Папки игры: " + present.joinToString()
+                      toast(msg)
                       return
                   }
                   if (prefs().getBoolean("low_res", false)) {
-                      restore(dir)
+                      var restored = 0
+                      for (d in dirs) restored += restore(d)
                       prefs().edit().putBoolean("low_res", false).apply()
-                      ask("Оригиналы восстановлены")
+                      ask("Восстановлено файлов: " + restored)
                   } else {
-                      val n = shrink(dir)
+                      var n = 0
+                      for (d in dirs) n += shrink(d)
                       prefs().edit().putBoolean("low_res", true).apply()
-                      ask("Понижено разрешение у " + n + " файлов")
+                      ask("Понижено: " + n + " файлов в " + dirs.size + " папк.")
                   }
               }
 
@@ -235,14 +258,19 @@ jobs:
                   return count
               }
 
-              private fun restore(dir: File) {
+              private fun restore(dir: File): Int {
                   val backup = File(dir, "backup")
-                  if (!backup.isDirectory) return
+                  if (!backup.isDirectory) return 0
                   val files = backup.listFiles()
-                  if (files == null) return
+                  if (files == null) return 0
+                  var count = 0
                   for (f in files) {
-                      if (f.isFile) f.copyTo(File(dir, f.name), true)
+                      if (f.isFile) {
+                          f.copyTo(File(dir, f.name), true)
+                          count++
+                      }
                   }
+                  return count
               }
 
               private fun ask(msg: String) {
@@ -255,8 +283,14 @@ jobs:
               }
 
               private fun openGame() {
-                  val i = packageManager.getLaunchIntentForPackage("com.garena.standoff2")
-                  if (i != null) startActivity(i) else toast("Standoff 2 не найден")
+                  for (p in packages) {
+                      val i = packageManager.getLaunchIntentForPackage(p)
+                      if (i != null) {
+                          startActivity(i)
+                          return
+                      }
+                  }
+                  toast("Standoff 2 не найден")
               }
 
               private fun toast(m: String) {
